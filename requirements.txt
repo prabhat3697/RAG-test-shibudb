@@ -1,0 +1,5 @@
+shibudb-client
+sentence-transformers
+openai
+python-dotenv
+numpy
