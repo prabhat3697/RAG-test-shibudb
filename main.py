@@ -6,9 +6,12 @@ from typing import List, Dict, Any
 
 from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
-from openai import OpenAI
 from shibudb_client import ShibuDbClient
+import requests
 
+AI_HUB_URL = os.getenv("AI_HUB_URL")
+AI_HUB_API_KEY = os.getenv("AI_HUB_API_KEY")
+_EMBEDDER = None
 
 load_dotenv()
 
@@ -176,7 +179,40 @@ def fetch_chunk_payload(client: ShibuDbClient, chunk_id: int) -> Dict[str, Any]:
 # Embeddings
 # -----------------------------
 def get_embedder():
-    return SentenceTransformer(EMBED_MODEL_NAME)
+    global _EMBEDDER
+
+    if _EMBEDDER is not None:
+        return _EMBEDDER
+
+    model_name = "sentence-transformers/all-MiniLM-L6-v2"
+
+    # Expand path like ~/models/...
+    local_path = os.path.expanduser(
+        os.getenv("EMBED_MODEL", "~/models/all-MiniLM-L6-v2")
+    )
+
+    # Check if model already exists
+    if os.path.exists(local_path) and os.listdir(local_path):
+        print(f"Loading embedder from local path: {local_path}")
+        _EMBEDDER = SentenceTransformer(local_path, local_files_only=True)
+        return _EMBEDDER
+
+    # Otherwise download and save
+    print(f"Model not found at {local_path}")
+    print(f"Downloading model: {model_name}")
+
+    model = SentenceTransformer(model_name)
+
+    # Ensure directory exists
+    os.makedirs(os.path.dirname(local_path), exist_ok=True)
+
+    print(f"Saving model to: {local_path}")
+    model.save(local_path)
+
+    # Reload from local path (clean state)
+    _EMBEDDER = SentenceTransformer(local_path, local_files_only=True)
+
+    return _EMBEDDER
 
 
 def embed_texts(model, texts: List[str]) -> List[List[float]]:
@@ -294,9 +330,6 @@ def answer_query(query: str):
 
     context = build_context(chunks)
 
-    print("OPENAI API starting")
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-
     prompt = f"""
 You are a helpful assistant answering strictly from the provided context.
 
@@ -312,16 +345,37 @@ Context:
 {context}
 """
 
-    response = client.chat.completions.create(
-        model=OPENAI_MODEL,
-        messages=[
-            {"role": "system", "content": "Answer only from retrieved context."},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=0.2,
+    print("AI HUB API starting")
+
+    response = requests.post(
+        AI_HUB_URL,
+        headers={
+            "Authorization": f"Bearer {AI_HUB_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": OPENAI_MODEL,  # or "gpt-4o"
+            "messages": [
+                {"role": "system", "content": "Answer only from retrieved context."},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.2,
+        },
+        timeout=60,
     )
 
-    answer = response.choices[0].message.content
+    if response.status_code != 200:
+        print("Error from AI Hub:", response.text)
+        return
+
+    data = response.json()
+
+    # Match OpenAI-like response
+    answer = (
+        data.get("choices", [{}])[0]
+        .get("message", {})
+        .get("content", "")
+    )
 
     print("\n=== Retrieved Chunks ===")
     for c in chunks:
