@@ -36,7 +36,7 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
 DOCS_DIR = os.getenv("DOCS_DIR", "./docs")
 TOP_K = int(os.getenv("TOP_K", "5"))
 
-MCP_URL = os.getenv("MCP_URL")  # e.g. http://localhost:8080/mcp (JSON-RPC over HTTP)
+MCP_URL = os.getenv("MCP_URL", "https://mcp.atlassian.com/v1/mcp")  # e.g. http://localhost:8080/mcp (JSON-RPC over HTTP)
 CONFLUENCE_SPACE_KEY = os.getenv("CONFLUENCE_SPACE_KEY")
 CONFLUENCE_LIST_TOOL = os.getenv("CONFLUENCE_LIST_TOOL", "conf_ls_pages")
 CONFLUENCE_GET_TOOL = os.getenv("CONFLUENCE_GET_TOOL", "get_page_content")
@@ -110,12 +110,29 @@ def _stable_chunk_id(doc_id: str, chunk_index: int) -> int:
 
 def load_local_documents(docs_dir: str) -> List[Document]:
     files = glob.glob(os.path.join(docs_dir, "**", "*"), recursive=True)
-    supported = [f for f in files if os.path.isfile(f) and f.endswith((".txt", ".md"))]
+    supported = [f for f in files if os.path.isfile(f) and f.endswith((".txt", ".md", ".pdf"))]
 
     docs: List[Document] = []
     for path in sorted(supported):
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read()
+        if path.lower().endswith(".pdf"):
+            try:
+                from pypdf import PdfReader
+            except Exception as e:
+                raise RuntimeError(
+                    "PDF support requires the 'pypdf' package. "
+                    "Install it with: pip install pypdf"
+                ) from e
+
+            reader = PdfReader(path)
+            parts: List[str] = []
+            for page in reader.pages:
+                txt = page.extract_text() or ""
+                if txt.strip():
+                    parts.append(txt)
+            content = "\n\n".join(parts)
+        else:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
         rel = os.path.relpath(path, docs_dir)
         docs.append(
             Document(
@@ -631,7 +648,7 @@ You are a helpful assistant answering strictly from the provided context.
 
 Rules:
 - Use only the context below.
-- If the answer is not in the context, say you could not find it.
+- If the answer is not in the context, say what you found regarding that if found.
 - Mention the source file names you used.
 
 User question:
