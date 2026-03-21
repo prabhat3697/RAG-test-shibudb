@@ -26,9 +26,17 @@ SHIBU_PORT = int(os.getenv("SHIBU_PORT", "4444"))
 SHIBU_USER = os.getenv("SHIBU_USER", "admin")
 SHIBU_PASS = os.getenv("SHIBU_PASS", "admin")
 
-VECTOR_SPACE = "rag_vectors"
-CHUNK_SPACE = "rag_chunks"
-DOC_SPACE = "rag_docs"
+VECTOR_SPACE = "rag_vectors_flat_InnerProduct"
+CHUNK_SPACE = "rag_chunks_flat_InnerProduct"
+DOC_SPACE = "rag_docs_flat_InnerProduct"
+
+# VECTOR_SPACE = "rag_vectors_flat_InnerProduct"
+# CHUNK_SPACE = "rag_chunks_flat_InnerProduct"
+# DOC_SPACE = "rag_docs_flat_InnerProduct"
+
+# VECTOR_SPACE = "rag_vectors_HNSW32_InnerProduct"
+# CHUNK_SPACE = "rag_chunks_HNSW32_InnerProduct"
+# DOC_SPACE = "rag_docs_HNSW32_InnerProduct"
 
 EMBED_MODEL_NAME = os.getenv("EMBED_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
@@ -161,7 +169,7 @@ def ensure_spaces(client: ShibuDbClient, dimension: int) -> None:
     Try to create spaces. Ignore errors if they already exist.
     """
     try:
-        client.create_space(VECTOR_SPACE, "vector", dimension=dimension, index_type="Flat", metric="L2")
+        client.create_space(VECTOR_SPACE, "vector", dimension=dimension, index_type="Flat", metric="InnerProduct")
     except Exception:
         pass
 
